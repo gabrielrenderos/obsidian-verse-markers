@@ -1984,12 +1984,12 @@ var import_view2 = require("@codemirror/view");
 // src/nativeFlash.ts
 var import_obsidian3 = require("obsidian");
 var import_view = require("@codemirror/view");
-var VERSE_HIGHLIGHT_ACTIVE_CLASS = "verse-highlight-active";
+var verseHighlightActive = false;
 function isVerseHighlightActive() {
-  return activeDocument.body.classList.contains(VERSE_HIGHLIGHT_ACTIVE_CLASS);
+  return verseHighlightActive;
 }
 function setVerseHighlightActive(active) {
-  activeDocument.body.classList.toggle(VERSE_HIGHLIGHT_ACTIVE_CLASS, active);
+  verseHighlightActive = active;
 }
 function cmView(editor) {
   var _a;
@@ -2073,7 +2073,8 @@ function registerNativeFlashPrevention(plugin) {
 var VERSE_FLASH_AUTO_MS = 2e3;
 var dismissHandlers = [];
 var getSettings = null;
-var autoDismissTimer = null;
+var dismissTimer = null;
+var clickDocument = null;
 function configureVerseHighlightBehavior(getter) {
   getSettings = getter;
 }
@@ -2081,11 +2082,13 @@ function keepHighlightUntilClick() {
   var _a;
   return (_a = getSettings == null ? void 0 : getSettings().keepHighlightUntilClick) != null ? _a : false;
 }
-function clearAutoDismissTimer() {
-  if (autoDismissTimer !== null) {
-    window.clearTimeout(autoDismissTimer);
-    autoDismissTimer = null;
+function stopWaiting() {
+  if (dismissTimer !== null) {
+    window.clearTimeout(dismissTimer);
+    dismissTimer = null;
   }
+  clickDocument == null ? void 0 : clickDocument.removeEventListener("mouseup", onMouseUp, { capture: true });
+  clickDocument = null;
 }
 function onVerseHighlightDismiss(handler) {
   dismissHandlers.push(handler);
@@ -2096,47 +2099,26 @@ function onVerseHighlightDismiss(handler) {
   };
 }
 function dismissVerseHighlight() {
-  clearAutoDismissTimer();
+  stopWaiting();
   for (const handler of dismissHandlers)
     handler();
   setVerseHighlightActive(false);
 }
-function notifyVerseHighlightShown() {
-  clearAutoDismissTimer();
-  if (keepHighlightUntilClick())
+function notifyVerseHighlightShown(doc) {
+  stopWaiting();
+  if (keepHighlightUntilClick()) {
+    clickDocument = doc;
+    doc.addEventListener("mouseup", onMouseUp, { capture: true });
     return;
-  autoDismissTimer = window.setTimeout(() => {
-    dismissVerseHighlight();
-    autoDismissTimer = null;
-  }, VERSE_FLASH_AUTO_MS);
+  }
+  dismissTimer = window.setTimeout(dismissVerseHighlight, VERSE_FLASH_AUTO_MS);
+}
+function onMouseUp() {
+  stopWaiting();
+  dismissTimer = window.setTimeout(dismissVerseHighlight, 0);
 }
 function registerVerseHighlightDismiss(plugin) {
-  plugin.registerDomEvent(
-    activeDocument,
-    "mousedown",
-    (ev) => {
-      if (!keepHighlightUntilClick())
-        return;
-      const target = ev.target;
-      if (isVerseNavigationTarget(target))
-        return;
-      dismissVerseHighlight();
-    },
-    { capture: true }
-  );
-}
-function isVerseNavigationTarget(target) {
-  var _a, _b;
-  const link = target.closest(
-    "a.internal-link, a.cm-underline, .cm-link, span.cm-link"
-  );
-  if (!link)
-    return false;
-  const href = (_b = (_a = link.getAttribute("data-href")) != null ? _a : link.getAttribute("href")) != null ? _b : "";
-  const hashIdx = href.indexOf("#");
-  if (hashIdx === -1)
-    return false;
-  return href.slice(hashIdx + 1).startsWith("verse-");
+  plugin.register(stopWaiting);
 }
 
 // src/flashLivePreview.ts
@@ -2324,7 +2306,7 @@ function flashVerseSegmentsInEditor(editor, content, segments) {
     setVerseHighlightActive(false);
     return;
   }
-  clearLivePreviewFlash(editor, false);
+  clearActiveLivePreviewFlash(false);
   activeEditor = editor;
   activeMarks = marks;
   setVerseHighlightActive(true);
@@ -2334,7 +2316,7 @@ function flashVerseSegmentsInEditor(editor, content, segments) {
   dispatch("inactive");
   window.requestAnimationFrame(() => {
     dispatch("active");
-    notifyVerseHighlightShown();
+    notifyVerseHighlightShown(view.dom.ownerDocument);
   });
 }
 function clearActiveLivePreviewFlash(fadeOut = true) {
@@ -2839,6 +2821,7 @@ async function resolveVerseLink(app, file, fragment, allowShorthand = false, opt
   const segments = parseVerseSegments(fragment, allowShorthand);
   if (!segments || segments.length === 0)
     return false;
+  dismissVerseHighlight();
   const startRef = segments[0].start;
   const activeMd = app.workspace.getActiveViewOfType(import_obsidian4.MarkdownView);
   const leaf = (options == null ? void 0 : options.newLeaf) ? app.workspace.getLeaf(true) : (_a = activeMd == null ? void 0 : activeMd.leaf) != null ? _a : app.workspace.getMostRecentLeaf();
@@ -3033,8 +3016,10 @@ function clearReadingViewHighlight(fadeOut = true) {
 }
 function flashVerseSegments(segments, root, text) {
   const targets = computeFlashTargetMap(segments, text);
-  if (targets.size === 0)
+  if (targets.size === 0) {
+    setVerseHighlightActive(false);
     return;
+  }
   clearReadingViewHighlight(false);
   flashTargets = targets;
   wrappedFlashIds = /* @__PURE__ */ new Set();
@@ -3100,6 +3085,13 @@ function wrapRangeWithSpans(range, className, trimTrailingEnd = false) {
   return spans;
 }
 function unwrapFlashSpans() {
+  var _a, _b, _c;
+  const selection = (_a = activeFlashSpans[0]) == null ? void 0 : _a.ownerDocument.getSelection();
+  const anchorNode = selection == null ? void 0 : selection.anchorNode;
+  const anchorOffset = (_b = selection == null ? void 0 : selection.anchorOffset) != null ? _b : 0;
+  const focusNode = selection == null ? void 0 : selection.focusNode;
+  const focusOffset = (_c = selection == null ? void 0 : selection.focusOffset) != null ? _c : 0;
+  const parents = /* @__PURE__ */ new Set();
   for (const span of activeFlashSpans) {
     const parent = span.parentNode;
     if (!parent)
@@ -3107,10 +3099,18 @@ function unwrapFlashSpans() {
     while (span.firstChild)
       parent.insertBefore(span.firstChild, span);
     parent.removeChild(span);
-    if (parent.nodeType === Node.ELEMENT_NODE) {
-      parent.normalize();
-    }
+    parents.add(parent);
   }
+  if (selection && anchorNode && focusNode && (selection.anchorNode !== anchorNode || selection.focusNode !== focusNode)) {
+    selection.setBaseAndExtent(
+      anchorNode,
+      anchorOffset,
+      focusNode,
+      focusOffset
+    );
+  }
+  for (const parent of parents)
+    parent.normalize();
   activeFlashSpans = [];
 }
 function computeFlashTargetMap(segments, text) {
@@ -3127,6 +3127,7 @@ function computeFlashTargetMap(segments, text) {
   return map;
 }
 function applyProgressiveFlash(opts) {
+  var _a;
   if (!flashTargets || !flashObserverRoot)
     return;
   const root = flashObserverRoot;
@@ -3154,15 +3155,16 @@ function applyProgressiveFlash(opts) {
       activeFlashSpans.push(span);
     }
   }
+  const doc = (_a = root.ownerDocument) != null ? _a : activeDocument;
   if (newSpans.length > 0) {
     window.requestAnimationFrame(() => {
       for (const s of newSpans)
         s.classList.add("verse-flash-active");
       if (opts.initial)
-        notifyVerseHighlightShown();
+        notifyVerseHighlightShown(doc);
     });
   } else if (opts.initial) {
-    notifyVerseHighlightShown();
+    notifyVerseHighlightShown(doc);
   }
   if (flashTargets && wrappedFlashIds.size >= flashTargets.size) {
     stopFlashObserver();

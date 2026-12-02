@@ -16,7 +16,9 @@ const VERSE_FLASH_AUTO_MS = 2000;
 
 const dismissHandlers: Array<() => void> = [];
 let getSettings: (() => VerseMarkersSettings) | null = null;
-let autoDismissTimer: number | null = null;
+let dismissTimer: number | null = null;
+/** Document whose next click clears the highlight (keep-until-click mode). */
+let clickDocument: Document | null = null;
 
 /** Supplies plugin settings to the highlight-dismiss module. */
 export function configureVerseHighlightBehavior(
@@ -29,11 +31,14 @@ function keepHighlightUntilClick(): boolean {
   return getSettings?.().keepHighlightUntilClick ?? false;
 }
 
-function clearAutoDismissTimer(): void {
-  if (autoDismissTimer !== null) {
-    window.clearTimeout(autoDismissTimer);
-    autoDismissTimer = null;
+/** Cancels whatever was going to clear the highlight: the timer or a click. */
+function stopWaiting(): void {
+  if (dismissTimer !== null) {
+    window.clearTimeout(dismissTimer);
+    dismissTimer = null;
   }
+  clickDocument?.removeEventListener("mouseup", onMouseUp, { capture: true });
+  clickDocument = null;
 }
 
 /** Register a callback invoked when the active verse highlight is dismissed. */
@@ -47,47 +52,41 @@ export function onVerseHighlightDismiss(handler: () => void): () => void {
 
 /** Clears custom verse highlights. */
 export function dismissVerseHighlight(): void {
-  clearAutoDismissTimer();
+  stopWaiting();
   for (const handler of dismissHandlers) handler();
   setVerseHighlightActive(false);
 }
 
 /**
- * Call once the navigation highlight is visible. Starts the auto-dismiss
- * timer unless keep-until-click mode is enabled.
+ * Call once the navigation highlight is visible in `doc`. Starts the
+ * auto-dismiss timer or, in keep-until-click mode, waits for a click there.
+ *
+ * The listener is added to the document that shows the highlight, when it
+ * shows. Don't attach it to `activeDocument` at load: Settings opens in its
+ * own window, so updating or toggling the plugin there loads it with that
+ * window active, and the listener is lost as soon as Settings closes.
  */
-export function notifyVerseHighlightShown(): void {
-  clearAutoDismissTimer();
-  if (keepHighlightUntilClick()) return;
-  autoDismissTimer = window.setTimeout(() => {
-    dismissVerseHighlight();
-    autoDismissTimer = null;
-  }, VERSE_FLASH_AUTO_MS);
+export function notifyVerseHighlightShown(doc: Document): void {
+  stopWaiting();
+  if (keepHighlightUntilClick()) {
+    clickDocument = doc;
+    doc.addEventListener("mouseup", onMouseUp, { capture: true });
+    return;
+  }
+  dismissTimer = window.setTimeout(dismissVerseHighlight, VERSE_FLASH_AUTO_MS);
 }
 
-/** Document-level click dismisses the highlight in keep-until-click mode. */
+/**
+ * Clears the highlight once the click is over, not on mousedown: clearing
+ * redraws the highlighted text, and a link replaced under the pointer
+ * mid-click never opens.
+ */
+function onMouseUp(): void {
+  stopWaiting();
+  dismissTimer = window.setTimeout(dismissVerseHighlight, 0);
+}
+
+/** Drops a pending timer or click listener when the plugin unloads. */
 export function registerVerseHighlightDismiss(plugin: Plugin): void {
-  plugin.registerDomEvent(
-    activeDocument,
-    "mousedown",
-    (ev: MouseEvent) => {
-      if (!keepHighlightUntilClick()) return;
-      const target = ev.target as HTMLElement;
-      if (isVerseNavigationTarget(target)) return;
-      dismissVerseHighlight();
-    },
-    { capture: true }
-  );
-}
-
-function isVerseNavigationTarget(target: HTMLElement): boolean {
-  const link = target.closest(
-    "a.internal-link, a.cm-underline, .cm-link, span.cm-link"
-  );
-  if (!link) return false;
-  const href =
-    link.getAttribute("data-href") ?? link.getAttribute("href") ?? "";
-  const hashIdx = href.indexOf("#");
-  if (hashIdx === -1) return false;
-  return href.slice(hashIdx + 1).startsWith("verse-");
+  plugin.register(stopWaiting);
 }

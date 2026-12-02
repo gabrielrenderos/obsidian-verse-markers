@@ -11,7 +11,11 @@ import type { Editor, EditorRange, Plugin } from "obsidian";
 import { MarkdownView } from "obsidian";
 import { EditorView } from "@codemirror/view";
 
-const VERSE_HIGHLIGHT_ACTIVE_CLASS = "verse-highlight-active";
+/**
+ * Plain state rather than a class on `activeDocument.body`: the active window
+ * can change between showing a highlight and clearing it.
+ */
+let verseHighlightActive = false;
 
 interface PatchedEditor extends Editor {
   __verseMarkersFlashPatched?: boolean;
@@ -25,12 +29,12 @@ interface PatchedEditor extends Editor {
 
 /** True while a custom verse navigation highlight is on screen. */
 export function isVerseHighlightActive(): boolean {
-  return activeDocument.body.classList.contains(VERSE_HIGHLIGHT_ACTIVE_CLASS);
+  return verseHighlightActive;
 }
 
 /** Set while our verse highlight is shown (blocks native flash APIs). */
 export function setVerseHighlightActive(active: boolean): void {
-  activeDocument.body.classList.toggle(VERSE_HIGHLIGHT_ACTIVE_CLASS, active);
+  verseHighlightActive = active;
 }
 
 function cmView(editor: Editor): EditorView | null {

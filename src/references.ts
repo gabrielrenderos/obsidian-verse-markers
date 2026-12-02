@@ -63,7 +63,10 @@ import {
   scrollReadingViewToLine,
   setVerseHighlightActive,
 } from "./nativeFlash";
-import { notifyVerseHighlightShown } from "./highlightDismiss";
+import {
+  dismissVerseHighlight,
+  notifyVerseHighlightShown,
+} from "./highlightDismiss";
 import type VerseMarkersPlugin from "./main";
 
 /** Converts a single lowercase letter "a".."z" to a zero-based index. */
@@ -927,6 +930,9 @@ export async function resolveVerseLink(
   const segments = parseVerseSegments(fragment, allowShorthand);
   if (!segments || segments.length === 0) return false;
 
+  // One highlight at a time: clear the last one, whichever pane it is in.
+  dismissVerseHighlight();
+
   const startRef = segments[0].start;
 
   const activeMd = app.workspace.getActiveViewOfType(MarkdownView);
@@ -1280,7 +1286,10 @@ function flashVerseSegments(
   text: string
 ): void {
   const targets = computeFlashTargetMap(segments, text);
-  if (targets.size === 0) return;
+  if (targets.size === 0) {
+    setVerseHighlightActive(false);
+    return;
+  }
 
   clearReadingViewHighlight(false);
 
@@ -1355,15 +1364,37 @@ function wrapRangeWithSpans(
 }
 
 function unwrapFlashSpans(): void {
+  // Moving text out of its span resets a selection inside it (say, words just
+  // selected to copy), so put the selection back before merging text nodes.
+  const selection = activeFlashSpans[0]?.ownerDocument.getSelection();
+  const anchorNode = selection?.anchorNode;
+  const anchorOffset = selection?.anchorOffset ?? 0;
+  const focusNode = selection?.focusNode;
+  const focusOffset = selection?.focusOffset ?? 0;
+
+  const parents = new Set<ParentNode>();
   for (const span of activeFlashSpans) {
     const parent = span.parentNode;
     if (!parent) continue;
     while (span.firstChild) parent.insertBefore(span.firstChild, span);
     parent.removeChild(span);
-    if (parent.nodeType === Node.ELEMENT_NODE) {
-      (parent as Element).normalize();
-    }
+    parents.add(parent);
   }
+
+  if (
+    selection &&
+    anchorNode &&
+    focusNode &&
+    (selection.anchorNode !== anchorNode || selection.focusNode !== focusNode)
+  ) {
+    selection.setBaseAndExtent(
+      anchorNode,
+      anchorOffset,
+      focusNode,
+      focusOffset
+    );
+  }
+  for (const parent of parents) parent.normalize();
   activeFlashSpans = [];
 }
 
@@ -1425,13 +1456,14 @@ function applyProgressiveFlash(opts: { initial: boolean }): void {
     }
   }
 
+  const doc = root.ownerDocument ?? activeDocument;
   if (newSpans.length > 0) {
     window.requestAnimationFrame(() => {
       for (const s of newSpans) s.classList.add("verse-flash-active");
-      if (opts.initial) notifyVerseHighlightShown();
+      if (opts.initial) notifyVerseHighlightShown(doc);
     });
   } else if (opts.initial) {
-    notifyVerseHighlightShown();
+    notifyVerseHighlightShown(doc);
   }
 
   if (flashTargets && wrappedFlashIds.size >= flashTargets.size) {

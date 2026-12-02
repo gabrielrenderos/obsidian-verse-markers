@@ -263,7 +263,8 @@ export function flashVerseSegmentsInEditor(
     return;
   }
 
-  clearLivePreviewFlash(editor, false);
+  // The previous flash may still be fading in another pane's editor.
+  clearActiveLivePreviewFlash(false);
 
   activeEditor = editor;
   activeMarks = marks;
@@ -276,7 +277,7 @@ export function flashVerseSegmentsInEditor(
   dispatch("inactive");
   window.requestAnimationFrame(() => {
     dispatch("active");
-    notifyVerseHighlightShown();
+    notifyVerseHighlightShown(view.dom.ownerDocument);
   });
 }
 
