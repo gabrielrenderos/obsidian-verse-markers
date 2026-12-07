@@ -958,7 +958,11 @@ export async function resolveVerseLink(
 
   const targetLine = findVerseLineByRef(content, navStart);
   const targetOffset = findVerseOffsetByRef(content, navStart);
-  const primaryId = readingAnchorIdForRef(content, navStart);
+  const primaryId = readingAnchorIdForRef(
+    content,
+    navStart,
+    getShowRomanParentInNestedVerses()
+  );
   const firstPart = firstFragmentPartByRef(content, {
     ...navStart,
     part: null,

@@ -16,6 +16,7 @@ const {
   findVerseLineByRef,
   findVerseOffsetByRef,
   parseVerseSegments,
+  readingAnchorIdForRef,
 } = detection.exports;
 
 function start(fragment) {
@@ -51,4 +52,13 @@ test("preserves line-based lookups and reports missing verses", () => {
   assert.equal(findVerseLineByRef(text, ref), 2);
   assert.equal(findVerseOffsetByRef(text, start("verse-4")), null);
   assert.equal(findVerseLineByRef(text, start("verse-4")), null);
+});
+
+test("uses the first child anchor when a chapter marker is omitted", () => {
+  const text = "[I] [1] First. [2] Second.\n[II] [1a] Next.";
+  const ref = start("verse-II:II");
+  assert.equal(readingAnchorIdForRef(text, ref, true), "verse-II.1a");
+  assert.equal(readingAnchorIdForRef(text, ref, false), "verse-II");
+  assert.equal(readingAnchorIdForRef("[II] Introduction. [1] Next.", ref, true), "verse-II");
+  assert.equal(readingAnchorIdForRef("[II] No children.", ref, true), "verse-II");
 });
