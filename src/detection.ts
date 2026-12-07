@@ -2034,6 +2034,20 @@ export function findVerseLineByRef(
   text: string,
   ref: VerseRef
 ): number | null {
+  const offset = findVerseOffsetByRef(text, ref);
+  if (offset === null) return null;
+  let line = 0;
+  for (let i = 0; i < offset; i++) {
+    if (text.charCodeAt(i) === 10) line++;
+  }
+  return line;
+}
+
+/** Source offset of the marker or derived part where a reference begins. */
+export function findVerseOffsetByRef(
+  text: string,
+  ref: VerseRef
+): number | null {
   const hits = scanMarkers(text);
   const idx = rangeStartHitIndex(hits, ref);
   if (idx === -1) return null;
@@ -2048,19 +2062,32 @@ export function findVerseLineByRef(
     );
     if (segment) offset = segment.from;
   }
-  let line = 0;
-  for (let i = 0; i < offset; i++) {
-    if (text.charCodeAt(i) === 10) line++;
-  }
-  return line;
+  return offset;
 }
 
 /**
- * Reading-view element id where `ref` begins — `verseRefToAnchorId`, except
- * for part "a" of a heading-split plain [N] verse: no anchor is injected for
- * it, because the marker span (`verse-N`) already marks where it begins.
+ * Reading-view element id where `ref` begins. Use the first child when a
+ * redundant Roman marker is omitted, and the verse marker for derived part
+ * "a", which has no separate anchor.
  */
-export function readingAnchorIdForRef(text: string, ref: VerseRef): string {
+export function readingAnchorIdForRef(
+  text: string,
+  ref: VerseRef,
+  showRomanParentInNested = false
+): string {
+  if (ref.number === null && ref.section !== null && showRomanParentInNested) {
+    const hits = scanMarkers(text);
+    const idx = rangeStartHitIndex(hits, ref);
+    const next = hits[idx + 1];
+    if (
+      idx !== -1 &&
+      next?.kind === "child" &&
+      next.section === ref.section &&
+      shouldOmitLoneRomanMarker(text, hits[idx].afterMarker, ref.section)
+    ) {
+      return verseRefToAnchorId(hitToRef(next)!);
+    }
+  }
   if (ref.part === "a" && ref.number !== null) {
     const hits = scanMarkers(text);
     const idx = findHitForPartRef(hits, ref);

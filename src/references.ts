@@ -33,6 +33,7 @@ import {
 import {
   enumerateCitableRefsInSegment,
   findVerseLineByRef,
+  findVerseOffsetByRef,
   firstFragmentPartByRef,
   finalizePreviewMarkdown,
   stripAllFootnoteRefs,
@@ -956,7 +957,12 @@ export async function resolveVerseLink(
   const navStart = flashSegments[0].start;
 
   const targetLine = findVerseLineByRef(content, navStart);
-  const primaryId = readingAnchorIdForRef(content, navStart);
+  const targetOffset = findVerseOffsetByRef(content, navStart);
+  const primaryId = readingAnchorIdForRef(
+    content,
+    navStart,
+    getShowRomanParentInNestedVerses()
+  );
   const firstPart = firstFragmentPartByRef(content, {
     ...navStart,
     part: null,
@@ -995,8 +1001,8 @@ export async function resolveVerseLink(
   const mdView = markdownViewForFile(app, leaf, file);
   const isLivePreview = mdView?.getMode() === "source";
 
-  if (needForcedScroll && targetLine !== null && mdView && isLivePreview) {
-    const pos = { line: targetLine, ch: 0 };
+  if (needForcedScroll && targetOffset !== null && mdView && isLivePreview) {
+    const pos = mdView.editor.offsetToPos(targetOffset);
     mdView.editor.setCursor(pos);
     scrollEditorWithoutFlash(mdView.editor, { from: pos, to: pos }, true);
   }
@@ -1006,8 +1012,8 @@ export async function resolveVerseLink(
     // spans — those are destroyed on the next CM update). Double rAF so scroll
     // and openFile layout settle before we measure source ranges.
     const runFlash = (): void => {
-      if (targetLine !== null) {
-        const pos = { line: targetLine, ch: 0 };
+      if (targetOffset !== null) {
+        const pos = mdView.editor.offsetToPos(targetOffset);
         mdView.editor.setCursor(pos);
         scrollEditorWithoutFlash(mdView.editor, { from: pos, to: pos }, true);
       }
