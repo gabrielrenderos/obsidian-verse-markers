@@ -2034,6 +2034,20 @@ export function findVerseLineByRef(
   text: string,
   ref: VerseRef
 ): number | null {
+  const offset = findVerseOffsetByRef(text, ref);
+  if (offset === null) return null;
+  let line = 0;
+  for (let i = 0; i < offset; i++) {
+    if (text.charCodeAt(i) === 10) line++;
+  }
+  return line;
+}
+
+/** Source offset of the marker or derived part where a reference begins. */
+export function findVerseOffsetByRef(
+  text: string,
+  ref: VerseRef
+): number | null {
   const hits = scanMarkers(text);
   const idx = rangeStartHitIndex(hits, ref);
   if (idx === -1) return null;
@@ -2048,11 +2062,7 @@ export function findVerseLineByRef(
     );
     if (segment) offset = segment.from;
   }
-  let line = 0;
-  for (let i = 0; i < offset; i++) {
-    if (text.charCodeAt(i) === 10) line++;
-  }
-  return line;
+  return offset;
 }
 
 /**
